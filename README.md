@@ -31,7 +31,7 @@ Episodes run across the top. The last cell on each row is that season's average,
 
 - A Jellyfin server with [JavaScript Injector](https://github.com/n00bcodr/Jellyfin-JavaScript-Injector) installed and working.
 - A browser/client using Jellyfin Web and allowing the injected code to run. Native clients that do not load Jellyfin Web are outside scope.
-- A modern browser with `fetch`, `AbortSignal.timeout`, local/session storage and native HTML tables.
+- A browser with `fetch`, `AbortController`, local/session storage and native HTML tables. Older TV browser engines are supported on a best-effort basis.
 - Series pages with season cards. Movies and individual episode pages are not targets.
 - Internet access to jsDelivr for optional external IMDb ratings. Local Jellyfin episode data still works when jsDelivr is unavailable.
 
@@ -64,7 +64,7 @@ Choose **one** of the two methods below. Never enable both at the same time.
      const script = document.createElement("script");
      script.id = "jellyfin-embergrid-loader";
      script.src =
-       "https://cdn.jsdelivr.net/gh/GZHN/jellyfin-embergrid@v1.1.1/Jellyfin-Embergrid-Episode-Ratings.js";
+       "https://cdn.jsdelivr.net/gh/GZHN/jellyfin-embergrid@v1.1.2/Jellyfin-Embergrid-Episode-Ratings.js";
      script.async = true;
      script.onerror = () => {
        console.error("[JF-Embergrid] Could not download script", script.src);
@@ -79,7 +79,7 @@ Choose **one** of the two methods below. Never enable both at the same time.
 
 The same snippet is available as [examples/cdn-loader.js](examples/cdn-loader.js).
 
-**Pinned version or `@latest`?** The snippet pins a release (`@v1.1.1`), so you only get a new version when you choose to. Replacing `@v1.1.1` with `@latest` installs new releases automatically. jsDelivr can cache `@latest` for up to about a week, so a new release may not appear right away. A pinned tag is more predictable. A pinned tag is also better if you publish the snippet for others.
+**Pinned version or `@latest`?** The snippet pins a release (`@v1.1.2`), so you only get a new version when you choose to. Replacing `@v1.1.2` with `@latest` installs new releases automatically. jsDelivr can cache `@latest` for up to about a week, so a new release may not appear right away. A pinned tag is more predictable. A pinned tag is also better if you publish the snippet for others.
 
 ### Option B: paste the complete script
 
@@ -95,7 +95,7 @@ This method needs **no hosting** and makes no request to load the script itself.
 
 ### Updating
 
-- **Loader:** change the version in the URL (for example `@v1.1.1` → `@v1.2.0`), save, and press **Ctrl+F5**.
+- **Loader:** change the version in the URL (for example `@v1.1.2` → `@v1.2.0`), save, and press **Ctrl+F5**.
 - **Full script:** replace the pasted contents with the new file, re-apply your `CONFIG` changes, save, and press **Ctrl+F5**.
 
 See the [releases](https://github.com/GZHN/jellyfin-embergrid/releases) and the [changelog](CHANGELOG.md) for what changed.
@@ -156,7 +156,7 @@ Browser session storage contains cached metadata/ratings; local storage stores t
 ## Known limitations
 
 - Jellyfin DOM/custom-theme changes may require selector updates.
-- Dataset season numbering can differ from your library. When your library uses absolute episode numbers (or IMDb does), episodes are matched by absolute number. If IMDb skips episodes in the middle of a run, this matching can shift. Dataset-only episode cells can still appear. A cell is not a guarantee of a playable local episode or perfect anime ordering.
+- Dataset season numbering can differ from your library. When your library numbers episodes absolutely (counting on from season 1 across seasons), they are matched by absolute number. This is decided per season and needs season 1 in your library. Seasons that restart their numbering keep their own numbers. If IMDb skips episodes in the middle of a run, this matching can shift. Dataset-only episode cells can still appear. A cell is not a guarantee of a playable local episode or perfect anime ordering.
 - The grid falls back to IMDb season pages when a local target is unavailable.
 - External dataset/metadata failures show a retry notice while preserving locally available ratings. If no usable data source succeeds, an error with Retry is shown.
 - In exceptionally large series, only the first episode numbers that fit the configured cell limit are shown; averages still include all rated episodes.

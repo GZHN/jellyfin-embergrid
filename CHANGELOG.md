@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2 — 2027-01-01
+
+- **TV apps:** Fix the panel staying on "Loading…" in older browser engines, stop grid columns from overlapping, and show the focus outline there.
+- **Ratings:** Decide absolute numbering per season. Absolutely numbered seasons no longer take the rating of an unrelated IMDb episode with the same number, an extra local episode no longer replaces the first episode of the next season, and partial seasons keep their own numbers.
+
 ## 1.1.1 — 2026-11-16
 
 - **Ratings:** Match Jellyfin episodes to IMDb by absolute episode number when the library and IMDb split a show into seasons differently (e.g. Jellyfin S2E61 versus IMDb S1E61). Previously such episodes appeared twice, in an extra season column. Newly aired episodes not yet on IMDb stay in their own season.

@@ -7,7 +7,7 @@
   const script = document.createElement("script");
   script.id = "jellyfin-embergrid-loader";
   script.src =
-    "https://cdn.jsdelivr.net/gh/GZHN/jellyfin-embergrid@v1.1.1/Jellyfin-Embergrid-Episode-Ratings.js";
+    "https://cdn.jsdelivr.net/gh/GZHN/jellyfin-embergrid@v1.1.2/Jellyfin-Embergrid-Episode-Ratings.js";
   script.async = true;
   script.onerror = () => {
     console.error("[JF-Embergrid] Could not download script", script.src);

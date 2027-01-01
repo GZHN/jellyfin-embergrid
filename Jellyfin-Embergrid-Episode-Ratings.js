@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    // Jellyfin Embergrid v1.1.1 — SPDX-License-Identifier: MIT
+    // Jellyfin Embergrid v1.1.2 — SPDX-License-Identifier: MIT
     // Derived from Damocles-fr/jellyfin-imdb-episodes-heatmap-ratings-grid.
     // Copyright (c) 2026 Damocles-fr. See LICENSE and NOTICE.md.
     // Embergrid: heatmap palette, season averages, cache isolation and retry handling.
@@ -38,7 +38,7 @@
             diagnosticNode.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:2147483647;max-width:80vw;padding:10px 14px;background:#17212b;color:white;border:1px solid #1da1f2;border-radius:6px;font:13px sans-serif;pointer-events:none';
             document.body.appendChild(diagnosticNode);
         }
-        diagnosticNode.textContent = 'Embergrid 1.1.1: ' + message;
+        diagnosticNode.textContent = 'Embergrid 1.1.2: ' + message;
     }
     let lastDiagnostic = '';
     function report(message) { if(message !== lastDiagnostic) { lastDiagnostic=message; diagnostic(message); } }
@@ -71,6 +71,11 @@
             error => { clearTimeout(timer); reject(error); }
         );
     });
+    // TV apps run old browser engines: avoid Promise.allSettled, AbortSignal.timeout,
+    // Element.replaceChildren and Array.flatMap in this script. In CSS, avoid flex gap
+    // and fixed table layout, which ignores the min-width of cells there.
+    const settle = promise => promise.then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }));
+    const clear = el => { el.textContent = ''; };
     const api = path => withTimeout(() => {
         const c = client();
         if (!c) throw new Error('ApiClient not ready');
@@ -168,9 +173,15 @@
     async function fetchDataset(imdbId) {
         const k = 'ieg_imdb_' + imdbId, c = cacheGet(k);
         if (c !== null) return c || null;
-        const r = await fetch(String(CONFIG.DATASET_URL).replace(/\/+$/, '') + '/' + encodeURIComponent(imdbId) + '.json', { credentials: 'omit', signal: AbortSignal.timeout(CONFIG.EXTERNAL_TIMEOUT_MS) });
-        if (!r.ok && r.status !== 404) throw new Error('dataset ' + r.status);
-        const show = r.ok ? await r.json() : null, seasons = show && show.seasons, out = {};
+        const abort = new AbortController();
+        const abortTimer = setTimeout(() => abort.abort(), CONFIG.EXTERNAL_TIMEOUT_MS);
+        let show = null;
+        try {
+            const r = await fetch(String(CONFIG.DATASET_URL).replace(/\/+$/, '') + '/' + encodeURIComponent(imdbId) + '.json', { credentials: 'omit', signal: abort.signal });
+            if (!r.ok && r.status !== 404) throw new Error('dataset ' + r.status);
+            if (r.ok) show = await r.json();
+        } finally { clearTimeout(abortTimer); }
+        const seasons = show && show.seasons, out = {};
         let any = false;
         if (seasons && typeof seasons === 'object') {
             for (const sk of Object.keys(seasons)) {
@@ -194,30 +205,41 @@
     // Libraries and IMDb often split long-running shows differently, e.g. Jellyfin
     // S2E61 (absolute numbering) versus IMDb S1E61, or Jellyfin S1E61 versus IMDb S2E3.
     // Returns a function that maps a Jellyfin (season, episode) to the matching IMDb
-    // (season, episode) when the pair is missing from IMDb but its absolute number exists.
+    // (season, episode). Numbering is judged per local season, not per episode: an
+    // absolute number can also exist by accident as a normal number in IMDb's season.
     function absoluteMapper(ds, jf) {
-        const seasons = Object.keys(ds || {}).map(Number).filter(validSeason).sort((a, b) => a - b);
-        const byAbsolute = new Map();
-        for (const s of seasons) {
+        const has = (s, e) => !!ds[s] && Object.prototype.hasOwnProperty.call(ds[s], e);
+        const byAbsolute = new Map(), imdbBefore = {};
+        for (const s of Object.keys(ds || {}).map(Number).filter(validSeason).sort((a, b) => a - b)) {
+            imdbBefore[s] = byAbsolute.size;
             for (const e of Object.keys(ds[s]).map(Number).filter(validEpisode).sort((a, b) => a - b))
                 byAbsolute.set(byAbsolute.size + 1, { s, e });
         }
         if (!byAbsolute.size) return (s, e) => ({ s, e });
-        // Episodes of a Jellyfin season only count as absolutely numbered when they
-        // continue past the earlier local seasons; this keeps newly aired episodes
-        // that IMDb does not list yet (e.g. S5E10) in their own season.
-        const local = jf.seasonsByNum || {}, firstEp = {}, prior = {};
-        let seen = 0;
+        const local = jf.seasonsByNum || {}, absolute = new Set();
+        // Absolute numbering must run on from local season 1 without restarting.
+        let last = 0, unbroken = true;
         for (const s of Object.keys(local).map(Number).filter(validSeason).sort((a, b) => a - b)) {
             const eps = local[s] || [];
-            firstEp[s] = Math.min(...eps.map(j => j.ep));
-            prior[s] = seen;
-            seen += eps.reduce((sum, j) => sum + (j.epEnd >= j.ep ? j.epEnd - j.ep + 1 : 1), 0);
+            if (!eps.length) continue;
+            const first = Math.min(...eps.map(j => j.ep));
+            if (s === 1) absolute.add(s);
+            else {
+                unbroken = unbroken && absolute.has(1) && first > last;
+                // Either the season starts exactly where both sides say it should, or
+                // most of its numbers do not exist in IMDb's season of the same number.
+                const exactStart = first === last + 1 && imdbBefore[s] === last;
+                const direct = eps.filter(j => has(s, j.ep)).length;
+                if (unbroken && (exactStart || direct * 2 < eps.length)) absolute.add(s);
+            }
+            last = Math.max(last, ...eps.map(j => Math.max(j.ep, j.epEnd || 0)));
         }
         return (s, e) => {
-            if (ds[s] && Object.prototype.hasOwnProperty.call(ds[s], e)) return { s, e };
-            const looksAbsolute = s === 1 || (firstEp[s] > 1 && e > prior[s]);
-            return (looksAbsolute && byAbsolute.get(e)) || { s, e };
+            const own = { s, e };
+            if (!absolute.has(s) || (s === 1 && has(s, e))) return own;
+            const t = byAbsolute.get(e);
+            // Never move an episode into a season that the library numbers by itself.
+            return t && (!(local[t.s] || []).length || absolute.has(t.s)) ? t : own;
         };
     }
 
@@ -276,13 +298,13 @@
         s.textContent = `
 ${ROOT}{--c1:2.72rem;--rh:2.36rem;--axis:rgba(34,34,40,.84);--axis2:rgba(48,48,56,.90);margin:.85em 0 1.1em;position:relative;z-index:3;clear:both;width:100%;max-width:calc(100% - 3.15rem)}
 .jf-ieg-box{border-radius:12px;overflow:hidden;background:rgba(18,18,18,.26);border:1px solid rgba(255,255,255,.08)}
-.jf-ieg-toggle{width:100%;display:flex;align-items:center;gap:.42rem;border:0;margin:0;padding:.72rem .95rem;cursor:pointer;color:inherit;background:rgba(255,255,255,.03);text-align:left;font:inherit;box-shadow:none !important;-webkit-tap-highlight-color:transparent}.jf-ieg-toggle:hover{background:rgba(255,255,255,.05)}.jf-ieg-toggle-label{font-size:1.05rem;font-weight:700;line-height:1.2}.jf-ieg-toggle-icon{transition:transform .16s ease;opacity:.92;flex:0 0 auto}.jf-ieg-toggle[aria-expanded="true"] .jf-ieg-toggle-icon{transform:rotate(180deg)}
+.jf-ieg-toggle{width:100%;display:flex;align-items:center;border:0;margin:0;padding:.72rem .95rem;cursor:pointer;color:inherit;background:rgba(255,255,255,.03);text-align:left;font:inherit;box-shadow:none !important;-webkit-tap-highlight-color:transparent}.jf-ieg-toggle:hover{background:rgba(255,255,255,.05)}.jf-ieg-toggle-label{font-size:1.05rem;font-weight:700;line-height:1.2}.jf-ieg-toggle-icon{margin-left:.42rem;transition:transform .16s ease;opacity:.92;flex:0 0 auto}.jf-ieg-toggle[aria-expanded="true"] .jf-ieg-toggle-icon{transform:rotate(180deg)}
 .jf-ieg-panel{border-top:1px solid rgba(255,255,255,.08);background:rgba(0,0,0,.09);overflow:hidden}.jf-ieg-panel[hidden]{display:none !important}.jf-ieg-body{padding:.72rem .82rem .82rem;background:rgba(0,0,0,.06);overflow:hidden}.jf-ieg-status{font-size:.92rem;opacity:.9;padding:.15rem .05rem}.jf-ieg-link{color:inherit !important;text-decoration:none !important;font-weight:700}
 .jf-ieg-scroll{overflow-x:auto;overflow-y:hidden;padding-bottom:.08rem;padding-right:.55rem;max-width:100%;scrollbar-gutter:stable}
 .jf-ieg-scroll:focus-visible{outline:3px solid #1da1f2;outline-offset:2px}
 .jf-ieg-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.jf-ieg-slot{padding:0;border:0;font-weight:normal;text-align:center;vertical-align:middle;box-sizing:border-box;min-width:var(--c1);max-width:var(--c1);height:var(--rh)}
-.jf-ieg-grid{display:table;border-collapse:separate;border-spacing:.26rem;min-width:max-content;width:max-content;table-layout:fixed}
+.jf-ieg-slot{padding:0;border:0;font-weight:normal;text-align:center;vertical-align:middle;box-sizing:border-box;width:var(--c1);min-width:var(--c1);max-width:var(--c1);height:var(--rh)}
+.jf-ieg-grid{display:table;border-collapse:separate;border-spacing:.26rem;min-width:max-content;width:max-content;table-layout:auto}
 .jf-ieg-cell{height:var(--rh);min-height:var(--rh);max-height:var(--rh);display:flex;align-items:center;justify-content:center;text-align:center;border-radius:8px;box-sizing:border-box;padding:.18rem .24rem;line-height:1;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);font-size:.86rem;position:relative;flex:0 0 auto}
 .jf-ieg-corner,.jf-ieg-season,.jf-ieg-episode,.jf-ieg-rating,.jf-ieg-empty,.jf-ieg-ghost{width:var(--c1);min-width:var(--c1);max-width:var(--c1)}
 .jf-ieg-corner{position:sticky;left:0;z-index:6;background:var(--axis) !important;border-color:rgba(255,255,255,.14) !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
@@ -296,8 +318,9 @@ ${ROOT}{--c1:2.72rem;--rh:2.36rem;--axis:rgba(34,34,40,.84);--axis2:rgba(48,48,5
 .jf-ieg-ghost{opacity:0;pointer-events:none;background:transparent !important;border-color:transparent !important;box-shadow:none !important}
 .jf-ieg-rating,.jf-ieg-empty{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
-${ROOT} :is(a,button):focus-visible{outline:3px solid #1da1f2 !important;outline-offset:3px}
-.jf-embergrid-legend{display:flex;flex-wrap:wrap;gap:.4rem;margin:.8rem 0}.jf-embergrid-legend span{padding:.3rem .5rem;border-radius:5px;font-size:.8rem}
+${ROOT} a:focus,${ROOT} button:focus{outline:3px solid #1da1f2 !important;outline-offset:3px}
+${ROOT} a:focus:not(:focus-visible),${ROOT} button:focus:not(:focus-visible){outline:none !important}
+.jf-embergrid-legend{display:flex;flex-wrap:wrap;margin:.8rem 0 .4rem}.jf-embergrid-legend span{margin:0 .4rem .4rem 0;padding:.3rem .5rem;border-radius:5px;font-size:.8rem}
 .jf-ieg-source-note,.jf-ieg-notice{font-size:.84rem;line-height:1.45;opacity:.9;margin:.35rem 0 .65rem}.jf-ieg-notice{padding:.55rem .65rem;border:1px solid rgba(255,255,255,.22);border-radius:7px;background:rgba(255,255,255,.055)}.jf-ieg-notice button{margin-left:.6rem;color:inherit;text-decoration:underline;cursor:pointer;border:0;background:transparent}
 @media (pointer:coarse){${ROOT}{--rh:2.75rem;--c1:2.75rem}}
 @media (max-width:600px){${ROOT}{max-width:100%;--c1:2.62rem}.jf-ieg-rating{font-size:1.05rem}.jf-ieg-cell{font-size:.78rem}.jf-ieg-toggle{padding:.7rem}}
@@ -541,7 +564,7 @@ ${ROOT} :is(a,button):focus-visible{outline:3px solid #1da1f2 !important;outline
     }
 
     function renderGrid(body, seasons, imdbId, sid, seriesName, notices = []) {
-        body.replaceChildren();
+        clear(body);
         const inverted = getInv();
         const legend = document.createElement('div');
         legend.className = 'jf-embergrid-legend';
@@ -559,7 +582,7 @@ ${ROOT} :is(a,button):focus-visible{outline:3px solid #1da1f2 !important;outline
         body.appendChild(note);
         for (const notice of notices) appendNotice(body, notice.text, notice.retry);
 
-        const allEpNums = [...new Set(seasons.flatMap(s => s.episodes.map(e => e.ep)))].sort((a, b) => a - b);
+        const allEpNums = [...new Set([].concat(...seasons.map(s => s.episodes.map(e => e.ep))))].sort((a, b) => a - b);
         const episodeLimit = Math.max(1, Math.floor(MAX_GRID_CELLS / Math.max(1, seasons.length)));
         const visibleEpNums = allEpNums.slice(0, episodeLimit);
         if (visibleEpNums.length < allEpNums.length) {
@@ -738,7 +761,7 @@ ${ROOT} :is(a,button):focus-visible{outline:3px solid #1da1f2 !important;outline
     }
 
     function renderError(body, root) {
-        body.replaceChildren();
+        clear(body);
         appendNotice(body, 'Could not load episode ratings from Jellyfin or IMDb.', () => loadPanel(root));
     }
 
@@ -752,7 +775,7 @@ ${ROOT} :is(a,button):focus-visible{outline:3px solid #1da1f2 !important;outline
         const id = root.dataset.itemId;
         const requestScope = scope();
         try {
-            const [jfResult, imdbResult] = await Promise.allSettled([fetchJf(id), fetchImdbId(id)]);
+            const [jfResult, imdbResult] = await Promise.all([settle(fetchJf(id)), settle(fetchImdbId(id))]);
             if (!root.isConnected || scope() !== requestScope) return;
             const jfFailed = jfResult.status === 'rejected';
             const imdbFailed = imdbResult.status === 'rejected';

@@ -20,7 +20,7 @@ Confirm you remain signed in. Check browser network requests to your Jellyfin se
 
 ## Unexpected episodes or ratings
 
-Dataset numbering can differ from your Jellyfin metadata, especially for anime, specials and combined files. The script merges by positive season and episode number. Local CommunityRating is used where the external dataset lacks a score. External-only cells need not correspond to playable local files. Season 0 is not included.
+Dataset numbering can differ from your Jellyfin metadata, especially for anime, specials and combined files. The script merges by positive season and episode number. Seasons that count on from season 1 instead of restarting (absolute numbering) are matched by absolute episode number, so their episodes can appear under a different IMDb season. Local CommunityRating is used where the external dataset lacks a score. External-only cells need not correspond to playable local files. Season 0 is not included.
 
 ## Cached results / reset
 
