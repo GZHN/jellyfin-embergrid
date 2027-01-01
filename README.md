@@ -6,9 +6,9 @@ A collapsible, accessible ratings table appears between Seasons and Cast. Open i
 
 ## Screenshots
 
-Episodes run across the top. The last cell on each row is that season's average, counted from rated episodes only. The corner button swaps seasons and episodes.
+Seasons run across the top by default. The corner button swaps the axes; the screenshot shows episodes across the top. The last cell on each row is that season's average, counted from rated episodes only. A dashed border marks episodes that were not found in the library.
 
-![Ratings heatmap with episodes across the top](docs/screenshots/episodes-across.png)
+![Ratings heatmap with fictional data, episodes across the top, season averages on the right and dashed borders around episodes not found in the library](docs/screenshots/episodes-across.png)
 
 [Troubleshooting](docs/TROUBLESHOOTING.md) · [Publishing](docs/PUBLISHING.md) · [Changelog](CHANGELOG.md)
 
@@ -30,11 +30,11 @@ Episodes run across the top. The last cell on each row is that season's average,
 
 ## Requirements and compatibility
 
-- A Jellyfin server with [JavaScript Injector](https://github.com/n00bcodr/Jellyfin-JavaScript-Injector) installed and working.
+- A Jellyfin server with [JavaScript Injector](https://github.com/n00bcodr/Jellyfin-JavaScript-Injector) installed and working. Version 4.2.0 or newer is recommended: in older versions, a syntax error in another script can also stop Embergrid.
 - A browser/client using Jellyfin Web and allowing the injected code to run. Native clients that do not load Jellyfin Web are outside scope.
 - A browser with `fetch`, `AbortController`, local/session storage and native HTML tables. Older TV browser engines are supported on a best-effort basis.
 - Series pages with season cards. Movies and individual episode pages are not targets.
-- Internet access to jsDelivr for optional external IMDb ratings. Local Jellyfin episode data still works when jsDelivr is unavailable.
+- Internet access to jsDelivr for optional external IMDb ratings. Local Jellyfin episode data still works when jsDelivr is unavailable, provided you installed the full script (Option B). The loader needs jsDelivr to fetch the script itself.
 
 ## Install
 
@@ -56,7 +56,7 @@ Choose **one** of the two methods below. Never enable both at the same time.
 ### Option A: quick install with the loader
 
 4. Add a script named **Embergrid**.
-5. Paste this snippet into **JavaScript Code**:
+5. Leave **Script URL (optional)** empty and paste this snippet into the code editor below it:
 
    ```javascript
    (() => {
@@ -80,6 +80,14 @@ Choose **one** of the two methods below. Never enable both at the same time.
 
 The same snippet is available as [examples/cdn-loader.js](examples/cdn-loader.js).
 
+**Without a snippet:** in JavaScript Injector 4.1.0 or newer you can leave the code editor empty and put the script address in **Script URL (optional)** instead:
+
+```text
+https://cdn.jsdelivr.net/gh/GZHN/jellyfin-embergrid@v1.2.0/Jellyfin-Embergrid-Episode-Ratings.js
+```
+
+This requires **Allow external script URLs**, which applies to every script in the plugin. Leave **Load as module** off. The snippet above downloads the script itself, so it also works while that setting is off.
+
 **Pinned version or `@latest`?** The snippet pins a release (`@v1.2.0`), so you only get a new version when you choose to. Replacing `@v1.2.0` with `@latest` installs new releases automatically. jsDelivr can cache `@latest` for up to about a week, so a new release may not appear right away. A pinned tag is more predictable. A pinned tag is also better if you publish the snippet for others.
 
 ### Option B: paste the complete script
@@ -87,9 +95,9 @@ The same snippet is available as [examples/cdn-loader.js](examples/cdn-loader.js
 Use this option to change settings, or to avoid loading code from a CDN.
 
 4. Add a script named **Embergrid**.
-5. Open [Jellyfin-Embergrid-Episode-Ratings.js](Jellyfin-Embergrid-Episode-Ratings.js), select **Raw**, and copy the entire contents into **JavaScript Code**. Do not include Markdown fences or HTML `<script>` tags.
+5. Open [Jellyfin-Embergrid-Episode-Ratings.js](Jellyfin-Embergrid-Episode-Ratings.js), select **Raw**, and copy the entire contents into the code editor. Do not include Markdown fences or HTML `<script>` tags.
 6. Optionally adjust the `CONFIG` object at the top (see [Configuration](#configuration)).
-7. Enable the entry and save. If your plugin has a Script URL field, leave it empty. This script is not an ES module.
+7. Enable the entry and save. Leave **Script URL (optional)** empty and **Load as module** off.
 8. Refresh Jellyfin with **Ctrl+F5**, open a series with seasons, and expand **IMDb Episodes Grid**.
 
 This method needs **no hosting** and makes no request to load the script itself.
@@ -153,7 +161,7 @@ On expansion, the script reads the current show's IMDb provider ID and episode/s
 
 The external request contains the IMDb show ID, not your Jellyfin token or user ID. It uses `credentials: omit`. As with normal HTTPS requests, the dataset host can see connection metadata such as your IP address. A CDN-loader installation also contacts the script CDN at page load. There is no added telemetry.
 
-Browser session storage contains cached metadata/ratings; local storage stores the axes preference and the series for which you hid the completeness marks. These stores are readable by other scripts running on the same origin. Metadata tooltips request additional information from your Jellyfin server.
+Browser session storage contains cached metadata/ratings; local storage stores the axes preference and the series for which you hid the completeness marks. These stores are readable by other scripts running on the same origin. JavaScript Injector serves scripts without **Requires Authentication** to anyone who can reach your server, including before sign-in. Embergrid itself contains no secrets; do not add any to `CONFIG`. Metadata tooltips request additional information from your Jellyfin server.
 
 ## Known limitations
 
