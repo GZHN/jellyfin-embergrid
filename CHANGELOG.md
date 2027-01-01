@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 — 2027-01-01
+
+- **Completeness check:** Mark aired episodes that were not found in your library with a dashed border and show a count above the table. Hide the marks per series with a button, or turn the check off with `SHOW_MISSING`.
+- **Ratings:** An episode number that IMDb skips in season 1 no longer shifts the local episode to another number.
+
 ## 1.1.2 — 2027-01-01
 
 - **TV apps:** Fix the panel staying on "Loading…" in older browser engines, stop grid columns from overlapping, and show the focus outline there.

@@ -17,6 +17,7 @@ Episodes run across the top. The last cell on each row is that season's average,
 - Stepped heatmap colors and a compact legend.
 - One table with horizontal/vertical axis switching; preference saved in the browser.
 - Season averages calculated from all rated episodes, with displayed color matching the displayed rounded score.
+- Completeness check: aired episodes that were not found in your library get a dashed border and are counted above the table. Hide the marks per series with one button.
 - Episode and season links to your Jellyfin library, with IMDb season links as fallback.
 - Episode metadata tooltips on mouse hover, touch-and-hold, and keyboard focus, including rating-source information.
 - Closed by default to keep ratings hidden until you choose to open them.
@@ -64,7 +65,7 @@ Choose **one** of the two methods below. Never enable both at the same time.
      const script = document.createElement("script");
      script.id = "jellyfin-embergrid-loader";
      script.src =
-       "https://cdn.jsdelivr.net/gh/GZHN/jellyfin-embergrid@v1.1.2/Jellyfin-Embergrid-Episode-Ratings.js";
+       "https://cdn.jsdelivr.net/gh/GZHN/jellyfin-embergrid@v1.2.0/Jellyfin-Embergrid-Episode-Ratings.js";
      script.async = true;
      script.onerror = () => {
        console.error("[JF-Embergrid] Could not download script", script.src);
@@ -79,7 +80,7 @@ Choose **one** of the two methods below. Never enable both at the same time.
 
 The same snippet is available as [examples/cdn-loader.js](examples/cdn-loader.js).
 
-**Pinned version or `@latest`?** The snippet pins a release (`@v1.1.2`), so you only get a new version when you choose to. Replacing `@v1.1.2` with `@latest` installs new releases automatically. jsDelivr can cache `@latest` for up to about a week, so a new release may not appear right away. A pinned tag is more predictable. A pinned tag is also better if you publish the snippet for others.
+**Pinned version or `@latest`?** The snippet pins a release (`@v1.2.0`), so you only get a new version when you choose to. Replacing `@v1.2.0` with `@latest` installs new releases automatically. jsDelivr can cache `@latest` for up to about a week, so a new release may not appear right away. A pinned tag is more predictable. A pinned tag is also better if you publish the snippet for others.
 
 ### Option B: paste the complete script
 
@@ -95,7 +96,7 @@ This method needs **no hosting** and makes no request to load the script itself.
 
 ### Updating
 
-- **Loader:** change the version in the URL (for example `@v1.1.2` → `@v1.2.0`), save, and press **Ctrl+F5**.
+- **Loader:** change the version in the URL (for example `@v1.2.0` → `@v1.3.0`), save, and press **Ctrl+F5**.
 - **Full script:** replace the pasted contents with the new file, re-apply your `CONFIG` changes, save, and press **Ctrl+F5**.
 
 See the [releases](https://github.com/GZHN/jellyfin-embergrid/releases) and the [changelog](CHANGELOG.md) for what changed.
@@ -117,6 +118,7 @@ Settings only apply to the full-script install (Option B). Edit the `CONFIG` obj
 | TITLE | IMDb Episodes Grid | Collapsible section heading |
 | EMPTY_TEXT | No ratings available for this series. | No-data message |
 | DEBUG | false | Temporary on-screen mount diagnostics |
+| SHOW_MISSING | true | Mark and count aired episodes not found in your library |
 | TOOLTIP | true | Metadata tooltips |
 | TOOLTIP_DELAY_MS | 800 | Mouse hover delay |
 | TOOLTIP_WIDTH_PX | 400 | Tooltip width, capped to viewport |
@@ -151,12 +153,13 @@ On expansion, the script reads the current show's IMDb provider ID and episode/s
 
 The external request contains the IMDb show ID, not your Jellyfin token or user ID. It uses `credentials: omit`. As with normal HTTPS requests, the dataset host can see connection metadata such as your IP address. A CDN-loader installation also contacts the script CDN at page load. There is no added telemetry.
 
-Browser session storage contains cached metadata/ratings; local storage stores the axes preference. These stores are readable by other scripts running on the same origin. Metadata tooltips request additional information from your Jellyfin server.
+Browser session storage contains cached metadata/ratings; local storage stores the axes preference and the series for which you hid the completeness marks. These stores are readable by other scripts running on the same origin. Metadata tooltips request additional information from your Jellyfin server.
 
 ## Known limitations
 
 - Jellyfin DOM/custom-theme changes may require selector updates.
 - Dataset season numbering can differ from your library. When your library numbers episodes absolutely (counting on from season 1 across seasons), they are matched by absolute number. This is decided per season and needs season 1 in your library. Seasons that restart their numbering keep their own numbers. If IMDb skips episodes in the middle of a run, this matching can shift. Dataset-only episode cells can still appear. A cell is not a guarantee of a playable local episode or perfect anime ordering.
+- The completeness check compares episode numbers. Different numbering can mark an episode you do have as not found. Specials (season 0), and episodes without a rating or past air date, are not checked. A special that IMDb lists as a regular episode can be marked even if you have it. Episodes you watched and then deleted also count as not found, because Jellyfin does not list them; use **Hide for this series**. That choice is stored per browser or TV app.
 - The grid falls back to IMDb season pages when a local target is unavailable.
 - External dataset/metadata failures show a retry notice while preserving locally available ratings. If no usable data source succeeds, an error with Retry is shown.
 - In exceptionally large series, only the first episode numbers that fit the configured cell limit are shown; averages still include all rated episodes.

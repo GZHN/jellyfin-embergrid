@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    // Jellyfin Embergrid v1.1.2 — SPDX-License-Identifier: MIT
+    // Jellyfin Embergrid v1.2.0 — SPDX-License-Identifier: MIT
     // Derived from Damocles-fr/jellyfin-imdb-episodes-heatmap-ratings-grid.
     // Copyright (c) 2026 Damocles-fr. See LICENSE and NOTICE.md.
     // Embergrid: heatmap palette, season averages, cache isolation and retry handling.
@@ -10,6 +10,7 @@
         DEBUG: false,                                       // Show mount diagnostics; enable only when troubleshooting
         TITLE: 'IMDb Episodes Grid',                         // Label of the collapsible block (also the IMDb ratings link text when no grid can be built)
         EMPTY_TEXT: 'No ratings available for this series.', // Text shown when the series has no episode data and no IMDb id
+        SHOW_MISSING: true,                                  // Mark aired episodes that were not found in the Jellyfin library
         TOOLTIP: true,                                       // Episode tooltip: mouse hover, or touch and hold a cell on touch screens
         TOOLTIP_DELAY_MS: 800,                               // Mouse hover time (ms) before the episode tooltip appears (touch uses the device long-press)
         TOOLTIP_WIDTH_PX: 400,                               // Episode tooltip width (px), capped to the screen width
@@ -38,7 +39,7 @@
             diagnosticNode.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:2147483647;max-width:80vw;padding:10px 14px;background:#17212b;color:white;border:1px solid #1da1f2;border-radius:6px;font:13px sans-serif;pointer-events:none';
             document.body.appendChild(diagnosticNode);
         }
-        diagnosticNode.textContent = 'Embergrid 1.1.2: ' + message;
+        diagnosticNode.textContent = 'Embergrid 1.2.0: ' + message;
     }
     let lastDiagnostic = '';
     function report(message) { if(message !== lastDiagnostic) { lastDiagnostic=message; diagnostic(message); } }
@@ -115,6 +116,10 @@
     };
     const getInv = () => { try { return localStorage.getItem(INV_KEY) === 'true'; } catch { return false; } };
     const setInv = v => { try { localStorage.setItem(INV_KEY, v ? 'true' : 'false'); } catch { } };
+    // Per user and series, for example when watched episodes were deleted to save space.
+    const hideKey = id => 'jf-embergrid-hide-missing-v1:' + scope() + ':' + id;
+    const getHideMissing = id => { try { return localStorage.getItem(hideKey(id)) === 'true'; } catch { return false; } };
+    const setHideMissing = (id, v) => { try { if (v) localStorage.setItem(hideKey(id), 'true'); else localStorage.removeItem(hideKey(id)); } catch { } };
     const detailsHash = (id, sid) => '/details?id=' + encodeURIComponent(id) + '&serverId=' + encodeURIComponent(sid);
     const webRoot = () => {
         const m = String(location.pathname || '').match(/^(.*\/web\/)(?:index\.html)?$/i);
@@ -151,7 +156,7 @@
             if (!Number.isSafeInteger(sn) || !Number.isSafeInteger(en) || sn < 1 || sn > CONFIG.MAX_SEASONS || en < 1 || en > MAX_EPISODE_NUMBER) continue;
             const endNumber = Number(ep.IndexNumberEnd);
             const end = Number.isSafeInteger(endNumber) && endNumber >= en ? Math.min(endNumber, en + CONFIG.MAX_EPISODE_SPAN, MAX_EPISODE_NUMBER) : en;
-            (seasonsByNum[sn] = seasonsByNum[sn] || []).push({ ep: en, epEnd: end, jfId: ep.Id || '', rating: toRating(ep.CommunityRating), name: ep.Name || '', airDate: ep.PremiereDate || '' });
+            (seasonsByNum[sn] = seasonsByNum[sn] || []).push({ ep: en, epEnd: end, jfId: ep.Id || '', rating: toRating(ep.CommunityRating), name: ep.Name || '', airDate: ep.PremiereDate || '', virtual: ep.LocationType === 'Virtual' });
         }
         const val = { seasonsByNum, seasonIds, name };
         if (!ssFailed) cacheSet(k, val);
@@ -238,6 +243,8 @@
             const own = { s, e };
             if (!absolute.has(s) || (s === 1 && has(s, e))) return own;
             const t = byAbsolute.get(e);
+            // A number that IMDb skips inside season 1 is a gap, not another episode.
+            if (t && s === 1 && t.s === 1) return own;
             // Never move an episode into a season that the library numbers by itself.
             return t && (!(local[t.s] || []).length || absolute.has(t.s)) ? t : own;
         };
@@ -270,13 +277,21 @@
                         x.rating = j.rating;
                         x.source = 'Jellyfin';
                     }
-                    if (!x.jfId && j.jfId) x.jfId = j.jfId;
+                    if (j.jfId && (!x.jfId || (!x.owned && !j.virtual))) x.jfId = j.jfId;
+                    // Jellyfin can list missing or upcoming episodes as virtual items without a file.
+                    if (!j.virtual) x.owned = true;
                     x.name = x.name || j.name;
                     x.airDate = x.airDate || j.airDate;
                     byEp.set(t.e, x);
                     if (!seasonIds[t.s] && jf.seasonIds && jf.seasonIds[s]) seasonIds[t.s] = jf.seasonIds[s];
                 }
             }
+        }
+        // Without a rating or past air date an episode may not have aired yet, so it is not
+        // called missing. If Jellyfin could not be read, nothing is known about the library.
+        for (const byEp of bySeason.values()) for (const x of byEp.values()) {
+            const aired = x.airDate ? Date.parse(x.airDate) <= Date.now() : x.rating != null;
+            x.missing = !jf.unavailable && !x.owned && aired;
         }
         return [...bySeason.keys()].sort((a, b) => a - b)
             .map(s => ({ num: s, seasonJfId: seasonIds[s] || '', episodes: [...bySeason.get(s).values()].sort((a, b) => a.ep - b.ep) }))
@@ -318,10 +333,11 @@ ${ROOT}{--c1:2.72rem;--rh:2.36rem;--axis:rgba(34,34,40,.84);--axis2:rgba(48,48,5
 .jf-ieg-ghost{opacity:0;pointer-events:none;background:transparent !important;border-color:transparent !important;box-shadow:none !important}
 .jf-ieg-rating,.jf-ieg-empty{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
+.jf-ieg-missing{border:2px dashed currentColor !important}.jf-ieg-missing-sample{display:inline-block;width:1.1em;height:.8em;margin-right:.45em;border-radius:3px;vertical-align:-.05em}
 ${ROOT} a:focus,${ROOT} button:focus{outline:3px solid #1da1f2 !important;outline-offset:3px}
 ${ROOT} a:focus:not(:focus-visible),${ROOT} button:focus:not(:focus-visible){outline:none !important}
 .jf-embergrid-legend{display:flex;flex-wrap:wrap;margin:.8rem 0 .4rem}.jf-embergrid-legend span{margin:0 .4rem .4rem 0;padding:.3rem .5rem;border-radius:5px;font-size:.8rem}
-.jf-ieg-source-note,.jf-ieg-notice{font-size:.84rem;line-height:1.45;opacity:.9;margin:.35rem 0 .65rem}.jf-ieg-notice{padding:.55rem .65rem;border:1px solid rgba(255,255,255,.22);border-radius:7px;background:rgba(255,255,255,.055)}.jf-ieg-notice button{margin-left:.6rem;color:inherit;text-decoration:underline;cursor:pointer;border:0;background:transparent}
+.jf-ieg-source-note,.jf-ieg-notice{font-size:.84rem;line-height:1.45;opacity:.9;margin:.35rem 0 .65rem}.jf-ieg-notice{padding:.55rem .65rem;border:1px solid rgba(255,255,255,.22);border-radius:7px;background:rgba(255,255,255,.055)}.jf-ieg-notice button,.jf-ieg-source-note button{font:inherit;padding:.3rem .4rem;margin-left:.6rem;color:inherit;text-decoration:underline;cursor:pointer;border:0;background:transparent}
 @media (pointer:coarse){${ROOT}{--rh:2.75rem;--c1:2.75rem}}
 @media (max-width:600px){${ROOT}{max-width:100%;--c1:2.62rem}.jf-ieg-rating{font-size:1.05rem}.jf-ieg-cell{font-size:.78rem}.jf-ieg-toggle{padding:.7rem}}
 @media (max-width:900px){${ROOT}{max-width:calc(100% - .4rem)}.jf-ieg-body{padding:.72rem .42rem .82rem .42rem !important}.jf-ieg-scroll{padding-right:.12rem !important}}
@@ -563,7 +579,7 @@ ${ROOT} a:focus:not(:focus-visible),${ROOT} button:focus:not(:focus-visible){out
         body.appendChild(el);
     }
 
-    function renderGrid(body, seasons, imdbId, sid, seriesName, notices = []) {
+    function renderGrid(body, seasons, imdbId, sid, seriesName, notices = [], hideMissing = getHideMissing(body.closest(ROOT).dataset.itemId)) {
         clear(body);
         const inverted = getInv();
         const legend = document.createElement('div');
@@ -580,6 +596,28 @@ ${ROOT} a:focus:not(:focus-visible),${ROOT} button:focus:not(:focus-visible){out
         note.className = 'jf-ieg-source-note';
         note.textContent = 'IMDb ratings are preferred; Jellyfin CommunityRating is used when IMDb data is missing. Averages may combine sources.';
         body.appendChild(note);
+        const episodes = [].concat(...seasons.map(s => s.episodes));
+        const missing = CONFIG.SHOW_MISSING ? episodes.filter(ep => ep.missing).length : 0;
+        if (missing) {
+            const line = document.createElement('p'), sample = document.createElement('span'), toggle = document.createElement('button');
+            line.className = 'jf-ieg-source-note';
+            sample.className = 'jf-ieg-missing jf-ieg-missing-sample';
+            sample.setAttribute('aria-hidden', 'true');
+            if (hideMissing) line.append('Episodes not found in your library are not marked for this series.');
+            else line.append(sample, 'Not found in your library: ' + missing + ' of ' + (missing + episodes.filter(ep => ep.owned).length) + ' episodes. Different episode numbering can cause false matches.');
+            toggle.type = 'button';
+            toggle.className = 'jf-ieg-missing-toggle';
+            toggle.textContent = hideMissing ? 'Show marks' : 'Hide for this series';
+            toggle.addEventListener('click', () => {
+                hideTip();
+                setHideMissing(body.closest(ROOT).dataset.itemId, !hideMissing);
+                renderGrid(body, seasons, imdbId, sid, seriesName, notices, !hideMissing);
+                const next = body.querySelector('.jf-ieg-missing-toggle');
+                if (next) next.focus({ preventScroll: true });
+            });
+            line.appendChild(toggle);
+            body.appendChild(line);
+        }
         for (const notice of notices) appendNotice(body, notice.text, notice.retry);
 
         const allEpNums = [...new Set([].concat(...seasons.map(s => s.episodes.map(e => e.ep))))].sort((a, b) => a - b);
@@ -660,6 +698,7 @@ ${ROOT} a:focus:not(:focus-visible),${ROOT} button:focus:not(:focus-visible){out
             link(d, ep.jfId, season.num);
             const source = rating == null ? 'Unrated' : rating.toFixed(1) + ' (' + (ep.source || 'Unknown') + ')';
             d.title = 'S' + season.num + 'E' + ep.ep + (ep.name ? ' · ' + ep.name : '') + ' · ' + source;
+            if (CONFIG.SHOW_MISSING && !hideMissing && ep.missing) { d.classList.add('jf-ieg-missing'); d.title += ' · Not found in your library'; }
             d.setAttribute('aria-label', d.title);
             if (rating != null) { d.dataset.jfRating = rating.toFixed(1); d.dataset.jfSource = ep.source || 'Unknown'; }
             if (ep.jfId && sid) d.dataset.jfIegTip = '1';
@@ -737,7 +776,7 @@ ${ROOT} a:focus:not(:focus-visible),${ROOT} button:focus:not(:focus-visible){out
         bindGrid(scroll, grid, () => {
             hideTip();
             setInv(!inverted);
-            renderGrid(body, seasons, imdbId, sid, seriesName, notices);
+            renderGrid(body, seasons, imdbId, sid, seriesName, notices, hideMissing);
             const next = body.querySelector('.jf-ieg-corner-btn');
             if (next) next.focus({ preventScroll: true });
         }, sid);
@@ -781,7 +820,7 @@ ${ROOT} a:focus:not(:focus-visible),${ROOT} button:focus:not(:focus-visible){out
             const imdbFailed = imdbResult.status === 'rejected';
             if (jfFailed) console.warn('[JF-Embergrid] Jellyfin episodes unavailable', jfResult.reason);
             if (imdbFailed) console.warn('[JF-Embergrid] IMDb ID lookup unavailable', imdbResult.reason);
-            const jf = jfFailed ? { seasonsByNum: {}, seasonIds: {}, name: '' } : jfResult.value;
+            const jf = jfFailed ? { seasonsByNum: {}, seasonIds: {}, name: '', unavailable: true } : jfResult.value;
             const imdbId = imdbFailed ? '' : imdbResult.value;
             let ds = null, datasetFailed = false;
             if (imdbId) {

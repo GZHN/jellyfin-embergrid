@@ -31,10 +31,13 @@ Object.keys(sessionStorage)
   .filter(key => key.startsWith('embergrid-v1:'))
   .forEach(key => sessionStorage.removeItem(key));
 localStorage.removeItem('jf-imdb-episodes-grid-inverted-v1');
+Object.keys(localStorage)
+  .filter(key => key.startsWith('jf-embergrid-hide-missing-v1:'))
+  .forEach(key => localStorage.removeItem(key));
 location.reload();
 ```
 
-This also resets the axes preference. Do not clear all site storage unnecessarily; it may affect your Jellyfin sign-in and other preferences.
+This also resets the axes preference and the series for which you hid the completeness marks. Do not clear all site storage unnecessarily; it may affect your Jellyfin sign-in and other preferences.
 
 ## Reporting a problem
 
